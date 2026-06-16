@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FDS · Car Datalogger</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+
+:root {
+  --bg: #f0f2f5;
+  --panel: #ffffff;
+  --card: #f8f9fc;
+  --card2: #eef0f5;
+  --border: #dde2ec;
+  --border2: #c8d0e0;
+  --red: #e8001c;
+  --red2: #ff1f38;
+  --redglow: rgba(232,0,28,0.3);
+  --orange: #ff6600;
+  --yellow: #ffc200;
+  --green: #00e676;
+  --cyan: #00d4ff;
+  --blue: #3b82f6;
+  --purple: #a855f7;
+  --text: #1a2035;
+  --text2: #4a5878;
+  --muted: #8a96b0;
+}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;overflow:hidden;}
+
+body {
+  background: #f0f2f5;
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Carbon fiber texture */
+body::after {
+  content:'';
+  position:fixed;inset:0;
+  background: repeating-linear-gradient(45deg,rgba(0,0,0,.025) 0,rgba(0,0,0,.025) 1px,transparent 1px,transparent 4px);
+  pointer-events:none;z-index:0;
+}
+
+/* ── HEADER ─────────────────────────────────────── */
+header {
+  position:relative;z-index:50;
+  background: linear-gradient(180deg, #0a0e16 0%, #f8f9fc 100%);
+  border-bottom: 1px solid var(--border);
+  padding: .5rem 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  box-shadow: 0 4px 24px rgba(0,0,0,.6), 0 1px 0 rgba(232,0,28,.2);
+}
+
+.logo {
+  display:flex;align-items:center;gap:.8rem;
+}
+
+.logo-hex {
+  width:38px;height:38px;
+  background: var(--red);
+  clip-path: polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Orbitron',monospace;font-weight:900;font-size:.6rem;
+  color:#fff;letter-spacing:.05em;
+  box-shadow: 0 0 20px var(--redglow);
+}
+
+.logo-name {
+  font-family:'Orbitron',monospace;font-size:1.2rem;
+  font-weight:900;color:#fff;letter-spacing:.25em;
+  text-shadow: 0 0 20px var(--redglow);
+}
+
+.logo-sub {
+  font-size:.6rem;color:var(--muted);
+  font-family:'JetBrains Mono',monospace;letter-spacing:.12em;
+  margin-top:1px;
+}
+
+/* Header Stats */
+.hstats {
+  display:flex;gap:.6rem;align-items:center;
+}
+
+.hstat {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius:6px;
+  padding:.3rem .7rem;
+  text-align:center;
+  min-width:70px;
+}
+
+.hstat-v {
+  font-family:'Orbitron',monospace;font-size:.95rem;font-weight:700;
+  line-height:1;color:var(--red);
+}
+
+.hstat-v.green{color:var(--green);}
+.hstat-v.yellow{color:var(--yellow);}
+.hstat-v.cyan{color:var(--cyan);}
+
+.hstat-l {
+  font-size:.55rem;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.08em;margin-top:2px;
+  font-family:'JetBrains Mono',monospace;
+}
+
+.conn-pill {
+  display:flex;align-items:center;gap:.4rem;
+  padding:.3rem .8rem;border-radius:20px;
+  border:1px solid var(--border);
+  font-family:'JetBrains Mono',monospace;font-size:.68rem;
+  transition:all .3s;
+}
+
+.conn-pill.live { border-color:var(--green); background:rgba(0,230,118,.08); }
+.conn-pill.live .cdot { background:var(--green); box-shadow:0 0 8px var(--green); animation:blink 1.5s infinite; }
+.conn-pill.offline { border-color:var(--red); background:rgba(232,0,28,.05); }
+.conn-pill.offline .cdot { background:var(--red); }
+
+.cdot { width:7px;height:7px;border-radius:50%; }
+
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+
+/* ── TABS ───────────────────────────────────────── */
+.tabbar {
+  position:relative;z-index:50;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  display:flex;padding:0 1rem;
+  flex-shrink:0;
+  overflow-x:auto;
+}
+
+.tabbar::-webkit-scrollbar{display:none;}
+
+.tab {
+  padding:.5rem 1rem;
+  font-family:'Orbitron',monospace;font-size:.58rem;
+  font-weight:600;letter-spacing:.12em;
+  color:var(--muted);border:none;background:none;
+  cursor:pointer;border-bottom:2px solid transparent;
+  white-space:nowrap;transition:all .15s;
+  text-transform:uppercase;
+}
+
+.tab:hover{color:var(--text2);}
+.tab.active{color:var(--red);border-bottom-color:var(--red);}
+
+/* ── CONTENT ────────────────────────────────────── */
+.page{display:none;flex:1;overflow:hidden;position:relative;z-index:1;}
+.page.active{display:flex;flex-direction:column;}
+
+/* ── COCKPIT ────────────────────────────────────── */
+.cockpit {
+  display:grid;
+  grid-template-columns: 220px 1fr 220px;
+  grid-template-rows: 1fr auto;
+  gap:1px;background:#e0e4ec;
+  flex:1;overflow:hidden;
+}
+
+.cpanel {
+  background:var(--panel);
+  display:flex;flex-direction:column;gap:1px;
+  overflow:hidden;
+}
+
+.ccenter {
+  background:var(--panel);
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:1rem;position:relative;overflow:hidden;
+}
+
+/* Ambient glow */
+.ccenter::before {
+  content:'';position:absolute;
+  width:300px;height:300px;
+  background:radial-gradient(circle,rgba(232,0,28,.05) 0%,transparent 70%);
+  pointer-events:none;
+}
+
+/* Metric cards */
+.mc {
+  background:var(--card);
+  padding:.6rem .8rem;
+  border-left:2px solid var(--border);
+  transition:border-color .2s;
+  flex-shrink:0;
+}
+
+.mc:hover{border-left-color:var(--red);}
+.mc.hi{border-left-color:var(--red);}
+.mc.hi2{border-left-color:var(--yellow);}
+.mc.hi3{border-left-color:var(--green);}
+.mc.hi4{border-left-color:var(--cyan);}
+
+.mc-l {
+  font-size:.58rem;text-transform:uppercase;
+  letter-spacing:.1em;color:var(--muted);margin-bottom:.15rem;
+  font-family:'JetBrains Mono',monospace;
+}
+
+.mc-v {
+  font-family:'Orbitron',monospace;
+  font-size:1.1rem;font-weight:700;
+  color:#fff;line-height:1;
+}
+
+.mc-v.red{color:var(--red);text-shadow:0 0 12px var(--redglow);}
+.mc-v.orange{color:var(--orange);}
+.mc-v.yellow{color:var(--yellow);}
+.mc-v.green{color:var(--green);text-shadow:0 0 12px rgba(0,230,118,.3);}
+.mc-v.cyan{color:var(--cyan);}
+.mc-v.purple{color:var(--purple);}
+.mc-v.sm{font-size:.72rem;padding-top:.15rem;}
+
+.mc-u{font-size:.58rem;color:var(--muted);margin-top:1px;font-family:'JetBrains Mono',monospace;}
+
+/* ── TACHOMETER ─────────────────────────────────── */
+.tacho-wrap{position:relative;width:240px;height:240px;flex-shrink:0;}
+.tacho-wrap canvas{position:absolute;top:0;left:0;}
+
+.tacho-info {
+  position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-38%);
+  text-align:center;pointer-events:none;
+}
+
+.tacho-num {
+  font-family:'Orbitron',monospace;
+  font-size:3rem;font-weight:900;
+  color:#fff;line-height:1;
+  text-shadow:0 0 30px rgba(232,0,28,.7);
+}
+
+.tacho-unit {
+  font-family:'Orbitron',monospace;
+  font-size:.6rem;color:var(--muted);letter-spacing:.2em;
+}
+
+.tacho-max {
+  position:absolute;bottom:22px;left:50%;
+  transform:translateX(-50%);
+  font-family:'JetBrains Mono',monospace;
+  font-size:.6rem;color:var(--muted);white-space:nowrap;
+}
+
+/* ── COMPASS ────────────────────────────────────── */
+.compass-wrap{position:relative;width:100px;height:100px;}
+.compass-wrap canvas{position:absolute;top:0;left:0;}
+.compass-dir {
+  position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%);
+  font-family:'Orbitron',monospace;font-size:.9rem;font-weight:700;
+  color:var(--red);pointer-events:none;
+}
+
+/* ── G-METER ─────────────────────────────────────── */
+.gmeter{padding:.6rem .8rem;background:var(--card);}
+.gbar-row{display:flex;align-items:center;gap:.5rem;margin-bottom:.35rem;}
+.gbar-l{font-family:'JetBrains Mono',monospace;font-size:.6rem;color:var(--muted);width:12px;}
+.gbar-t{flex:1;height:4px;background:#111;border-radius:2px;overflow:hidden;position:relative;}
+.gbar-c{position:absolute;left:50%;top:0;width:1px;height:100%;background:var(--border2);}
+.gbar-f{height:100%;border-radius:2px;position:absolute;transition:all .15s;}
+.gbar-v{font-family:'JetBrains Mono',monospace;font-size:.6rem;color:var(--text2);width:40px;text-align:right;}
+
+/* ── STATUS BAR ─────────────────────────────────── */
+.statusbar {
+  background:#e8eaf0;
+  border-top:1px solid var(--border);
+  padding:.3rem 1rem;
+  display:flex;gap:1.5rem;align-items:center;
+  font-family:'JetBrains Mono',monospace;font-size:.62rem;
+  color:var(--muted);flex-shrink:0;
+}
+
+.sb-i{display:flex;align-items:center;gap:.35rem;}
+.sb-i span{color:var(--text2);}
+.sb-buf{margin-left:auto;color:var(--yellow);}
+
+/* ── MAP ─────────────────────────────────────────── */
+#map{width:100%;height:100%;}
+
+.map-ov {
+  position:absolute;top:12px;left:12px;z-index:500;
+  background:rgba(255,255,255,.95);
+  border:1px solid var(--red);border-radius:6px;
+  padding:.6rem .9rem;backdrop-filter:blur(12px);
+  font-family:'JetBrains Mono',monospace;font-size:.65rem;
+  min-width:155px;
+}
+
+.map-ov-t{color:var(--red);font-family:'Orbitron',monospace;font-size:.55rem;letter-spacing:.15em;margin-bottom:.35rem;}
+.map-ov-r{color:var(--muted);margin-top:2px;}
+.map-ov-r span{color:var(--text);}
+
+.map-btns{position:absolute;top:12px;right:12px;z-index:500;display:flex;flex-direction:column;gap:.4rem;}
+.map-btn {
+  background:rgba(255,255,255,.95);border:1px solid var(--border);
+  border-radius:4px;padding:.35rem .7rem;
+  color:var(--text2);font-family:'JetBrains Mono',monospace;
+  font-size:.65rem;cursor:pointer;transition:all .15s;backdrop-filter:blur(8px);
+}
+.map-btn:hover,.map-btn.on{border-color:var(--red);color:var(--red);}
+
+/* ── CHARTS GRID ─────────────────────────────────── */
+.cgrid {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:1px;background:#e0e4ec;
+  flex:1;overflow:hidden;
+}
+
+.cpanel2 {
+  background:var(--panel);
+  padding:.8rem;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+
+.ct {
+  font-family:'Orbitron',monospace;font-size:.55rem;
+  letter-spacing:.15em;color:var(--red);
+  text-transform:uppercase;margin-bottom:.5rem;
+  border-bottom:1px solid var(--border);padding-bottom:.35rem;
+  flex-shrink:0;
+}
+
+.cw{flex:1;position:relative;min-height:0;}
+
+/* ── HISTORY ─────────────────────────────────────── */
+.hist-layout {
+  display:grid;grid-template-columns:300px 1fr;
+  gap:1px;background:#e0e4ec;flex:1;overflow:hidden;
+}
+
+.hist-sidebar {
+  background:var(--panel);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+
+.hist-header {
+  padding:.7rem .9rem;
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+
+.hist-title {
+  font-family:'Orbitron',monospace;font-size:.65rem;
+  letter-spacing:.15em;color:var(--red);
+}
+
+.hist-count {
+  font-family:'JetBrains Mono',monospace;font-size:.6rem;
+  color:var(--muted);margin-top:2px;
+}
+
+.hist-list {
+  flex:1;overflow-y:auto;
+  padding:.4rem;
+}
+
+.hist-list::-webkit-scrollbar{width:3px;}
+.hist-list::-webkit-scrollbar-track{background:transparent;}
+.hist-list::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+
+.hist-item {
+  background:var(--card);border:1px solid var(--border);
+  border-radius:6px;padding:.6rem .8rem;margin-bottom:.4rem;
+  cursor:pointer;transition:all .15s;
+}
+
+.hist-item:hover,.hist-item.sel{border-color:var(--red);background:var(--card2);}
+
+.hist-date {
+  font-size:.72rem;font-weight:600;color:var(--text);margin-bottom:.2rem;
+}
+
+.hist-meta {
+  font-family:'JetBrains Mono',monospace;font-size:.6rem;color:var(--muted);
+}
+
+.hist-stats {
+  display:flex;gap:.8rem;margin-top:.4rem;
+}
+
+.hist-stat-v {
+  font-family:'Orbitron',monospace;font-size:.8rem;font-weight:700;color:var(--red);
+}
+
+.hist-stat-l {
+  font-size:.55rem;color:var(--muted);font-family:'JetBrains Mono',monospace;
+}
+
+.hist-del {
+  float:right;background:none;border:1px solid var(--border);
+  border-radius:3px;padding:2px 6px;cursor:pointer;
+  color:var(--muted);font-size:.65rem;transition:all .15s;
+}
+
+.hist-del:hover{border-color:var(--red);color:var(--red);}
+
+.hist-main {
+  background:var(--panel);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+
+#hist-map{width:100%;flex:1;}
+
+.hist-detail {
+  padding:.7rem 1rem;border-top:1px solid var(--border);
+  display:flex;gap:2rem;flex-shrink:0;
+  font-family:'JetBrains Mono',monospace;font-size:.65rem;
+  background:var(--card);
+}
+
+.hd-item{text-align:center;}
+.hd-v{font-family:'Orbitron',monospace;font-size:.95rem;color:var(--red);font-weight:700;}
+.hd-l{color:var(--muted);font-size:.58rem;margin-top:1px;}
+
+.no-hist {
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;height:100%;gap:.8rem;
+  color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:.75rem;
+}
+
+/* ── TEMP TAB ────────────────────────────────────── */
+.temp-layout {
+  display:grid;grid-template-columns:260px 1fr;
+  gap:1px;background:#e0e4ec;flex:1;overflow:hidden;
+}
+
+.temp-left {
+  background:var(--panel);
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  padding:1.5rem;gap:1rem;
+}
+
+.temp-big {
+  font-family:'Orbitron',monospace;font-size:4.5rem;
+  font-weight:900;line-height:1;transition:color .5s,text-shadow .5s;
+}
+
+.temp-lbl{font-family:'Orbitron',monospace;font-size:.6rem;color:var(--muted);letter-spacing:.15em;}
+
+.temp-bar-w{width:100%;height:10px;background:#111;border-radius:5px;overflow:hidden;}
+.temp-bar-f{height:100%;border-radius:5px;transition:width .5s,background .5s;}
+
+.temp-minmax {
+  display:grid;grid-template-columns:1fr 1fr;gap:.6rem;width:100%;
+}
+
+/* ── MODAL ───────────────────────────────────────── */
+#modal {
+  position:fixed;inset:0;
+  background:rgba(240,242,245,.98);
+  display:flex;align-items:center;justify-content:center;
+  z-index:9999;
+}
+
+#modal.hidden{display:none;}
+
+.modal-box {
+  background:var(--card);
+  border:1px solid var(--red);
+  border-radius:10px;padding:2rem;
+  max-width:380px;width:90%;
+  box-shadow:0 0 60px rgba(232,0,28,.2);
+}
+
+.modal-title {
+  font-family:'Orbitron',monospace;font-size:.95rem;font-weight:700;
+  color:var(--red);letter-spacing:.2em;text-align:center;
+  margin-bottom:1.5rem;
+  text-shadow:0 0 20px var(--redglow);
+}
+
+.mf{margin-bottom:.8rem;}
+.ml{font-size:.62rem;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.1em;margin-bottom:.3rem;display:block;
+  font-family:'JetBrains Mono',monospace;}
+
+.mi {
+  width:100%;background:#f8f9fc;border:1px solid var(--border);
+  border-radius:5px;padding:.45rem .8rem;color:var(--text);
+  font-family:'JetBrains Mono',monospace;font-size:.78rem;
+  outline:none;transition:border-color .15s;
+}
+
+.mi:focus{border-color:var(--red);}
+
+.mb {
+  width:100%;padding:.6rem;background:var(--red);
+  border:none;border-radius:5px;color:#fff;
+  font-family:'Orbitron',monospace;font-size:.68rem;
+  font-weight:700;letter-spacing:.15em;cursor:pointer;
+  transition:background .15s;margin-top:.4rem;
+}
+
+.mb:hover{background:var(--red2);}
+
+.mb2 {
+  width:100%;padding:.4rem;background:transparent;
+  border:1px solid var(--border);border-radius:5px;color:var(--muted);
+  font-family:'JetBrains Mono',monospace;font-size:.65rem;
+  cursor:pointer;transition:all .15s;margin-top:.4rem;
+}
+
+.mb2:hover{border-color:var(--muted);color:var(--text);}
+
+.ms{font-family:'JetBrains Mono',monospace;font-size:.65rem;
+  color:var(--muted);text-align:center;margin-top:.6rem;min-height:1rem;}
+</style>
+</head>
+<body>
+
+<div id="modal">
+  <div class="modal-box">
+    <div class="modal-title">⬡ FDS · CAR DATALOGGER</div>
+    <div style="text-align:center;font-family:JetBrains Mono,monospace;font-size:.65rem;color:#8a96b0;margin-bottom:1.2rem">
+      Zugangsdaten werden automatisch gespeichert
+    </div>
+    <div class="mf">
+      <label class="ml">HiveMQ Host</label>
+      <input class="mi" id="i-host" placeholder="abc123.s1.eu.hivemq.cloud">
+    </div>
+    <div class="mf">
+      <label class="ml">Username</label>
+      <input class="mi" id="i-user" placeholder="username">
+    </div>
+    <div class="mf">
+      <label class="ml">Passwort</label>
+      <input class="mi" id="i-pass" type="password" placeholder="••••••••">
+      <div style="font-family:JetBrains Mono,monospace;font-size:.58rem;color:#8a96b0;margin-top:.3rem">
+        ✓ Wird lokal gespeichert – nächstes Mal automatisch verbunden
+      </div>
+    </div>
+    <button class="mb" onclick="doConnect()">▶ VERBINDEN & SPEICHERN</button>
+    <button class="mb2" onclick="startDemo()">◎ Demo-Modus (ohne MQTT)</button>
+    <div class="ms" id="ms"></div>
+  </div>
+</div>
+
+<header>
+  <div class="logo">
+    <div class="logo-hex">FDS</div>
+    <div>
+      <div class="logo-name">FDS</div>
+      <div class="logo-sub">CAR DATALOGGER · LIVE</div>
+    </div>
+  </div>
+  <div class="hstats">
+    <div class="hstat"><div class="hstat-v red" id="h-spd">0</div><div class="hstat-l">km/h</div></div>
+    <div class="hstat"><div class="hstat-v orange" id="h-max">0</div><div class="hstat-l">max km/h</div></div>
+    <div class="hstat"><div class="hstat-v yellow" id="h-tmp">–</div><div class="hstat-l">°C</div></div>
+    <div class="hstat"><div class="hstat-v green" id="h-sat">0</div><div class="hstat-l">SAT</div></div>
+    <div class="hstat"><div class="hstat-v cyan" id="h-g">0.00</div><div class="hstat-l">G-Total</div></div>
+    <div class="conn-pill offline" id="cpill"><div class="cdot"></div><span id="ctxt">OFFLINE</span></div>
+  </div>
+</header>
+
+<div class="tabbar">
+  <button class="tab active" onclick="showTab('cockpit',this)">⬡ Cockpit</button>
+  <button class="tab" onclick="showTab('map',this)">◎ Karte</button>
+  <button class="tab" onclick="showTab('charts',this)">▲ Charts</button>
+  <button class="tab" onclick="showTab('gyro',this)">↺ Gyro</button>
+  <button class="tab" onclick="showTab('temp',this)">◈ Temp</button>
+  <button class="tab" onclick="showTab('hist',this)">▣ Historie</button>
+</div>
+
+<!-- ══ COCKPIT ══ -->
+<div class="page active" id="p-cockpit">
+  <div class="cockpit">
+    <div class="cpanel">
+      <div class="mc hi"><div class="mc-l">Beschl. X</div><div class="mc-v red" id="m-ax">0.00</div><div class="mc-u">m/s²</div></div>
+      <div class="mc"><div class="mc-l">Beschl. Y</div><div class="mc-v" id="m-ay">0.00</div><div class="mc-u">m/s²</div></div>
+      <div class="mc"><div class="mc-l">Beschl. Z</div><div class="mc-v" id="m-az">0.00</div><div class="mc-u">m/s²</div></div>
+      <div class="mc hi2"><div class="mc-l">G-Kraft Total</div><div class="mc-v orange" id="m-gt">0.00</div><div class="mc-u">m/s²</div></div>
+      <div class="mc hi3"><div class="mc-l">GPS Status</div><div class="mc-v green" id="m-gps">SUCHE</div></div>
+      <div class="mc"><div class="mc-l">Koordinaten</div><div class="mc-v sm" id="m-coord">–</div></div>
+      <div class="gmeter">
+        <div class="mc-l" style="margin-bottom:.5rem">G-METER</div>
+        <div class="gbar-row"><div class="gbar-l">X</div><div class="gbar-t"><div class="gbar-c"></div><div class="gbar-f" id="gb-ax" style="background:var(--red)"></div></div><div class="gbar-v" id="gt-ax">0.00</div></div>
+        <div class="gbar-row"><div class="gbar-l">Y</div><div class="gbar-t"><div class="gbar-c"></div><div class="gbar-f" id="gb-ay" style="background:var(--orange)"></div></div><div class="gbar-v" id="gt-ay">0.00</div></div>
+        <div class="gbar-row"><div class="gbar-l">Z</div><div class="gbar-t"><div class="gbar-c"></div><div class="gbar-f" id="gb-az" style="background:var(--yellow)"></div></div><div class="gbar-v" id="gt-az">0.00</div></div>
+      </div>
+      <div style="flex:1"></div>
+    </div>
+
+    <div class="ccenter">
+      <div class="tacho-wrap">
+        <canvas id="tc-bg" width="240" height="240"></canvas>
+        <canvas id="tc-nd" width="240" height="240"></canvas>
+        <div class="tacho-info">
+          <div class="tacho-num" id="tc-v">0</div>
+          <div class="tacho-unit">KM/H</div>
+        </div>
+        <div class="tacho-max">MAX: <span id="tc-max">0</span> km/h</div>
+      </div>
+      <div style="display:flex;gap:2rem;align-items:center">
+        <div>
+          <div class="compass-wrap">
+            <canvas id="cmp" width="100" height="100"></canvas>
+            <div class="compass-dir" id="cmp-d">N</div>
+          </div>
+          <div style="text-align:center;font-family:'JetBrains Mono',monospace;font-size:.58rem;color:var(--muted);margin-top:2px" id="cmp-deg">0°</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:.5rem">
+          <div class="mc hi4"><div class="mc-l">Kurs</div><div class="mc-v cyan" id="m-head">0° N</div></div>
+          <div class="mc hi2"><div class="mc-l">Satelliten</div><div class="mc-v yellow" id="m-sat">0</div></div>
+          <div class="mc"><div class="mc-l">Avg Speed</div><div class="mc-v" id="m-avg">0</div><div class="mc-u">km/h</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cpanel">
+      <div class="mc hi2"><div class="mc-l">Temperatur</div><div class="mc-v yellow" id="m-tmp">–</div><div class="mc-u">°C</div></div>
+      <div class="mc"><div class="mc-l">Gyro X</div><div class="mc-v purple" id="m-gx">0.00</div><div class="mc-u">°/s</div></div>
+      <div class="mc"><div class="mc-l">Gyro Y</div><div class="mc-v purple" id="m-gy">0.00</div><div class="mc-u">°/s</div></div>
+      <div class="mc"><div class="mc-l">Gyro Z</div><div class="mc-v purple" id="m-gz">0.00</div><div class="mc-u">°/s</div></div>
+      <div class="mc hi"><div class="mc-l">Max Speed</div><div class="mc-v red" id="m-mx">0</div><div class="mc-u">km/h</div></div>
+      <div class="mc hi3"><div class="mc-l">Punkte gespeichert</div><div class="mc-v green" id="m-pts">0</div></div>
+      <div class="mc"><div class="mc-l">Fahrtdauer</div><div class="mc-v" id="m-dur">–</div></div>
+      <div style="flex:1"></div>
+    </div>
+  </div>
+  <div class="statusbar">
+    <div class="sb-i">⬡ FDS</div>
+    <div class="sb-i">GPS: <span id="sb-gps">–</span></div>
+    <div class="sb-i">SAT: <span id="sb-sat">0</span></div>
+    <div class="sb-i">MQTT: <span id="sb-mq">–</span></div>
+    <div class="sb-i">Punkte: <span id="sb-pts">0</span></div>
+    <div class="sb-buf" id="sb-buf"></div>
+    <div style="margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:.62rem;color:var(--muted)" id="sb-time">–</div>
+  </div>
+</div>
+
+<!-- ══ KARTE ══ -->
+<div class="page" id="p-map" style="position:relative">
+  <div id="map" style="flex:1"></div>
+  <div class="map-ov">
+    <div class="map-ov-t">FDS · GPS TRACK</div>
+    <div class="map-ov-r">LAT: <span id="mo-lat">–</span></div>
+    <div class="map-ov-r">LNG: <span id="mo-lng">–</span></div>
+    <div class="map-ov-r">SPD: <span id="mo-spd">–</span> km/h</div>
+    <div class="map-ov-r">SAT: <span id="mo-sat">–</span></div>
+    <div class="map-ov-r" style="margin-top:.4rem;color:var(--muted)" id="mo-trk">0 Punkte</div>
+  </div>
+  <div class="map-btns">
+    <button class="map-btn on" id="btn-flw" onclick="toggleFollow()">📍 FOLGEN</button>
+    <button class="map-btn" onclick="clearTrack()">🗑 TRACK</button>
+  </div>
+</div>
+
+<!-- ══ CHARTS ══ -->
+<div class="page" id="p-charts">
+  <div class="cgrid">
+    <div class="cpanel2"><div class="ct">Geschwindigkeit (km/h)</div><div class="cw"><canvas id="c-spd"></canvas></div></div>
+    <div class="cpanel2"><div class="ct">G-Kraft Total (m/s²)</div><div class="cw"><canvas id="c-gt"></canvas></div></div>
+    <div class="cpanel2"><div class="ct">Beschleunigung X/Y/Z</div><div class="cw"><canvas id="c-acc"></canvas></div></div>
+    <div class="cpanel2"><div class="ct">Geschwindigkeit Verlauf (60s)</div><div class="cw"><canvas id="c-spd2"></canvas></div></div>
+  </div>
+</div>
+
+<!-- ══ GYRO ══ -->
+<div class="page" id="p-gyro">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#000;flex:1;overflow:hidden">
+
+    <!-- G-Force Kreis -->
+    <div class="cpanel2" style="align-items:center;justify-content:center;display:flex;flex-direction:column">
+      <div class="ct" style="align-self:flex-start">G-FORCE KREIS · Beschleunigung</div>
+      <div style="position:relative;width:280px;height:280px;flex-shrink:0">
+        <canvas id="gforce-canvas" width="280" height="280"></canvas>
+      </div>
+      <div style="display:flex;gap:1.5rem;margin-top:.8rem;font-family:JetBrains Mono,monospace;font-size:.65rem;color:var(--muted)">
+        <div>X (Seite): <span id="gf-x" style="color:var(--text)">0.00</span></div>
+        <div>Y (Längs): <span id="gf-y" style="color:var(--text)">0.00</span></div>
+        <div>Total: <span id="gf-t" style="color:var(--red)">0.00</span> G</div>
+      </div>
+      <div style="display:flex;gap:.5rem;margin-top:.5rem;font-family:JetBrains Mono,monospace;font-size:.6rem;color:var(--muted)">
+        <span>⬆ Bremsen</span>
+        <span>⬇ Beschleunigen</span>
+        <span>◀▶ Kurve</span>
+      </div>
+    </div>
+
+    <!-- Gyro Verlauf -->
+    <div class="cpanel2">
+      <div class="ct">Gyro X/Y/Z Verlauf (°/s)</div>
+      <div class="cw"><canvas id="c-gall"></canvas></div>
+    </div>
+
+    <!-- G-Force Verlauf -->
+    <div class="cpanel2">
+      <div class="ct">Beschleunigung X/Y (letzte 60s)</div>
+      <div class="cw"><canvas id="c-acc2"></canvas></div>
+    </div>
+
+    <!-- Gyro Einzelwerte -->
+    <div class="cpanel2" style="display:flex;flex-direction:column;gap:1px">
+      <div class="ct">Gyro Live-Werte</div>
+      <div style="display:flex;flex-direction:column;gap:.8rem;padding:.5rem 0;flex:1;justify-content:center">
+        <div>
+          <div style="display:flex;justify-content:space-between;font-family:JetBrains Mono,monospace;font-size:.65rem;margin-bottom:.3rem">
+            <span style="color:var(--muted)">ROLL (X)</span>
+            <span style="color:#e8001c" id="gyro-x-val">0.00 °/s</span>
+          </div>
+          <div style="height:8px;background:#111;border-radius:4px;overflow:hidden">
+            <div id="gyro-x-bar" style="height:100%;background:#e8001c;border-radius:4px;width:50%;transition:width .15s"></div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-family:JetBrains Mono,monospace;font-size:.65rem;margin-bottom:.3rem">
+            <span style="color:var(--muted)">PITCH (Y)</span>
+            <span style="color:#ff6600" id="gyro-y-val">0.00 °/s</span>
+          </div>
+          <div style="height:8px;background:#111;border-radius:4px;overflow:hidden">
+            <div id="gyro-y-bar" style="height:100%;background:#ff6600;border-radius:4px;width:50%;transition:width .15s"></div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-family:JetBrains Mono,monospace;font-size:.65rem;margin-bottom:.3rem">
+            <span style="color:var(--muted)">YAW (Z)</span>
+            <span style="color:#ffc200" id="gyro-z-val">0.00 °/s</span>
+          </div>
+          <div style="height:8px;background:#111;border-radius:4px;overflow:hidden">
+            <div id="gyro-z-bar" style="height:100%;background:#ffc200;border-radius:4px;width:50%;transition:width .15s"></div>
+          </div>
+        </div>
+        <div style="margin-top:.5rem;padding:.6rem;background:var(--card);border-radius:6px;border:1px solid var(--border)">
+          <div style="font-family:JetBrains Mono,monospace;font-size:.6rem;color:var(--muted);margin-bottom:.4rem">BEDEUTUNG</div>
+          <div style="font-family:JetBrains Mono,monospace;font-size:.62rem;color:var(--text2);line-height:1.7">
+            Roll (X) → Neigung vor/zurück<br>
+            Pitch (Y) → Neigung links/rechts<br>
+            Yaw (Z) → Drehung um Hochachse
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══ TEMP ══ -->
+<div class="page" id="p-temp">
+  <div class="temp-layout">
+    <div class="temp-left">
+      <div style="font-family:'Orbitron',monospace;font-size:.55rem;letter-spacing:.2em;color:var(--red)">TEMPERATUR</div>
+      <div class="temp-big" id="t-big" style="color:var(--green)">–</div>
+      <div class="temp-lbl">°C · IMU SENSOR</div>
+      <div class="temp-bar-w"><div class="temp-bar-f" id="t-bar" style="width:0%;background:var(--green)"></div></div>
+      <div style="display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:.58rem;color:var(--muted);width:100%">
+        <span>0°</span><span>50°</span><span>100°</span>
+      </div>
+      <div class="temp-minmax">
+        <div class="mc hi3"><div class="mc-l">Minimum</div><div class="mc-v green" id="t-min">–</div><div class="mc-u">°C</div></div>
+        <div class="mc hi"><div class="mc-l">Maximum</div><div class="mc-v red" id="t-max">–</div><div class="mc-u">°C</div></div>
+      </div>
+    </div>
+    <div class="cpanel2" style="flex:1"><div class="ct">Temperaturverlauf</div><div class="cw" style="flex:1"><canvas id="c-tmp"></canvas></div></div>
+  </div>
+</div>
+
+<!-- ══ HISTORIE ══ -->
+<div class="page" id="p-hist">
+  <div class="hist-layout">
+    <div class="hist-sidebar">
+      <div class="hist-header">
+        <div class="hist-title">⬡ FAHRTEN-HISTORIE</div>
+        <div class="hist-count" id="h-cnt">0 Fahrten gespeichert</div>
+      </div>
+      <div class="hist-list" id="h-list">
+        <div class="no-hist">Noch keine Fahrten</div>
+      </div>
+      <div style="padding:.6rem;border-top:1px solid var(--border);display:flex;gap:.4rem;flex-shrink:0">
+        <button onclick="saveTrip()" style="flex:1;padding:.4rem;background:var(--red);border:none;border-radius:4px;color:#fff;font-family:'Orbitron',monospace;font-size:.58rem;letter-spacing:.1em;cursor:pointer">⏹ FAHRT SPEICHERN</button>
+        <button onclick="clearAllTrips()" style="padding:.4rem .6rem;background:none;border:1px solid var(--border);border-radius:4px;color:var(--muted);font-size:.65rem;cursor:pointer;font-family:'JetBrains Mono',monospace">🗑 ALLE</button>
+      </div>
+    </div>
+    <div class="hist-main">
+      <div id="hist-map" style="flex:1"></div>
+      <div class="hist-detail" id="h-detail" style="display:none">
+        <div class="hd-item"><div class="hd-v" id="hd-spd">–</div><div class="hd-l">Max km/h</div></div>
+        <div class="hd-item"><div class="hd-v" id="hd-avg">–</div><div class="hd-l">Avg km/h</div></div>
+        <div class="hd-item"><div class="hd-v" id="hd-dur">–</div><div class="hd-l">Dauer</div></div>
+        <div class="hd-item"><div class="hd-v" id="hd-pts">–</div><div class="hd-l">Punkte</div></div>
+        <div class="hd-item"><div class="hd-v" id="hd-tmp">–</div><div class="hd-l">Avg °C</div></div>
+        <div class="hd-item"><div class="hd-v" id="hd-g">–</div><div class="hd-l">Max G</div></div>
+      </div>
+      <div id="h-empty" style="display:flex;align-items:center;justify-content:center;flex:1;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:.72rem">Fahrt auswählen um Track anzuzeigen</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── KARTE ──────────────────────────────────────────
+const map = L.map('map').setView([47.3769, 8.5417], 13);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution:'© OpenStreetMap © CARTO', maxZoom:19
+}).addTo(map);
+
+const carIcon = L.divIcon({
+  html:'<div style="width:12px;height:12px;background:#e8001c;border-radius:50%;border:2px solid #fff;box-shadow:0 0 12px #e8001c,0 0 24px rgba(232,0,28,.4)"></div>',
+  className:'', iconAnchor:[6,6]
+});
+
+let carMarker=null, trackLine=L.polyline([],{color:'#e8001c',weight:2.5,opacity:.8}).addTo(map);
+let trackPts=[], followMap=true;
+
+function toggleFollow(){
+  followMap=!followMap;
+  document.getElementById('btn-flw').classList.toggle('on',followMap);
+}
+function clearTrack(){trackPts=[];trackLine.setLatLngs([]);document.getElementById('mo-trk').textContent='0 Punkte';}
+
+// Hist map
+let histMap=null, histLine=null;
+function initHistMap(){
+  if(histMap)return;
+  histMap=L.map('hist-map').setView([47.3769,8.5417],13);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(histMap);
+}
+
+// ── TACHOMETER ─────────────────────────────────────
+const CX=120,CY=120,R=105,SA=Math.PI*.75,EA=Math.PI*2.25,MX=200;
+const bg=document.getElementById('tc-bg').getContext('2d');
+const nd=document.getElementById('tc-nd').getContext('2d');
+
+function drawBg(){
+  bg.clearRect(0,0,240,240);
+  // Outer track
+  bg.beginPath();bg.arc(CX,CY,R,0,Math.PI*2);
+  bg.strokeStyle='#dde2ec';bg.lineWidth=12;bg.stroke();
+  // Red zone
+  const rs=SA+(160/MX)*(EA-SA);
+  bg.beginPath();bg.arc(CX,CY,R,rs,EA);
+  bg.strokeStyle='rgba(232,0,28,.2)';bg.lineWidth=12;bg.stroke();
+  // Ticks
+  for(let i=0;i<=MX;i+=10){
+    const a=SA+(i/MX)*(EA-SA),maj=i%40===0,min=i%20===0;
+    const r1=maj?R-14:min?R-8:R-5;
+    bg.beginPath();
+    bg.moveTo(CX+Math.cos(a)*R,CY+Math.sin(a)*R);
+    bg.lineTo(CX+Math.cos(a)*r1,CY+Math.sin(a)*r1);
+    bg.strokeStyle=maj?'#444':min?'#2a2a2a':'#1a1a1a';
+    bg.lineWidth=maj?2:1;bg.stroke();
+    if(maj){
+      bg.fillStyle='#555';bg.font='bold 9px Orbitron,monospace';
+      bg.textAlign='center';bg.textBaseline='middle';
+      const tr=R-26;bg.fillText(i,CX+Math.cos(a)*tr,CY+Math.sin(a)*tr);
+    }
+  }
+  // Inner circle
+  bg.beginPath();bg.arc(CX,CY,50,0,Math.PI*2);
+  bg.fillStyle='#f0f2f5';bg.fill();
+  bg.strokeStyle='#dde2ec';bg.lineWidth=1;bg.stroke();
+}
+
+let cur=0,tgt=0;
+function drawNeedle(s){
+  nd.clearRect(0,0,240,240);
+  const p=Math.min(s/MX,1),a=SA+p*(EA-SA);
+  // Arc fill
+  const gr=nd.createLinearGradient(0,240,240,0);
+  gr.addColorStop(0,'#ff6600');gr.addColorStop(1,'#e8001c');
+  nd.beginPath();nd.arc(CX,CY,R,SA,a);
+  nd.strokeStyle=s>160?'#e8001c':gr;nd.lineWidth=5;nd.stroke();
+  // Glow dot
+  if(s>0){
+    nd.beginPath();nd.arc(CX+Math.cos(a)*(R-6),CY+Math.sin(a)*(R-6),5,0,Math.PI*2);
+    nd.fillStyle='rgba(232,0,28,.6)';nd.fill();
+  }
+  // Needle
+  nd.save();nd.translate(CX,CY);nd.rotate(a);
+  nd.beginPath();nd.moveTo(-6,0);nd.lineTo(R-18,0);
+  nd.strokeStyle='rgba(255,255,255,.9)';nd.lineWidth=1.5;nd.stroke();
+  nd.beginPath();nd.arc(0,0,4,0,Math.PI*2);
+  nd.fillStyle='#e8001c';nd.fill();nd.restore();
+}
+
+drawBg();drawNeedle(0);
+function animTacho(){cur+=(tgt-cur)*.1;drawNeedle(cur);requestAnimationFrame(animTacho);}
+animTacho();
+
+// ── COMPASS ────────────────────────────────────────
+const cmpCtx=document.getElementById('cmp').getContext('2d');
+function drawCompass(h){
+  cmpCtx.clearRect(0,0,100,100);
+  const cx=50,cy=50,r=44;
+  cmpCtx.beginPath();cmpCtx.arc(cx,cy,r,0,Math.PI*2);
+  cmpCtx.strokeStyle='#dde2ec';cmpCtx.lineWidth=6;cmpCtx.stroke();
+  ['N','E','S','W'].forEach((d,i)=>{
+    const a=(i*90-90)*Math.PI/180;
+    cmpCtx.fillStyle=d==='N'?'#e8001c':'#2a3a55';
+    cmpCtx.font='bold 8px Orbitron,monospace';
+    cmpCtx.textAlign='center';cmpCtx.textBaseline='middle';
+    cmpCtx.fillText(d,cx+Math.cos(a)*33,cy+Math.sin(a)*33);
+  });
+  const a=(h-90)*Math.PI/180;
+  cmpCtx.save();cmpCtx.translate(cx,cy);cmpCtx.rotate(a);
+  cmpCtx.beginPath();cmpCtx.moveTo(0,-26);cmpCtx.lineTo(-4,4);cmpCtx.lineTo(4,4);
+  cmpCtx.closePath();cmpCtx.fillStyle='#e8001c';cmpCtx.fill();
+  cmpCtx.beginPath();cmpCtx.moveTo(0,26);cmpCtx.lineTo(-4,-4);cmpCtx.lineTo(4,-4);
+  cmpCtx.closePath();cmpCtx.fillStyle='#1a2535';cmpCtx.fill();
+  cmpCtx.restore();
+  cmpCtx.beginPath();cmpCtx.arc(cx,cy,3,0,Math.PI*2);
+  cmpCtx.fillStyle='#fff';cmpCtx.fill();
+}
+drawCompass(0);
+
+// ── CHARTS ─────────────────────────────────────────
+Chart.defaults.color='#3a4a66';Chart.defaults.borderColor='#e8eaf0';
+Chart.defaults.font.family='JetBrains Mono';Chart.defaults.font.size=9;
+
+function mkC(id,dss,ymin,ymax){
+  return new Chart(document.getElementById(id),{
+    type:'line',data:{labels:[],datasets:dss},
+    options:{
+      responsive:true,maintainAspectRatio:false,animation:false,
+      plugins:{legend:{display:dss.length>1,labels:{boxWidth:8,font:{size:9}}}},
+      scales:{
+        x:{display:false},
+        y:{min:ymin,max:ymax,grid:{color:'#e8eaf0'},ticks:{color:'#8a96b0',maxTicksLimit:5}}
+      }
+    }
+  });
+}
+
+const ds=(l,c,f=false)=>({label:l,data:[],borderColor:c,backgroundColor:c+'12',
+  borderWidth:1.5,pointRadius:0,fill:f,tension:.3});
+
+const cSpd  =mkC('c-spd', [ds('km/h','#e8001c',true)],0,200);
+const cGt   =mkC('c-gt',  [ds('G','#ff6600',true)],0,25);
+const cAcc  =mkC('c-acc', [ds('X','#e8001c'),ds('Y','#ff6600'),ds('Z','#ffc200')],-20,20);
+const cSpd2 =mkC('c-spd2',[ds('km/h','#e8001c',true)],0,200);
+const cAcc2  =mkC('c-acc2', [ds('X','#e8001c'),ds('Y','#ff6600')],-15,15);
+const cGx   =mkC('c-gx',  [ds('X','#a855f7',true)],-250,250);
+const cGy   =mkC('c-gy',  [ds('Y','#e879f9',true)],-250,250);
+const cGz   =mkC('c-gz',  [ds('Z','#7c3aed',true)],-250,250);
+const cGall =mkC('c-gall',[ds('X','#a855f7'),ds('Y','#e879f9'),ds('Z','#7c3aed')],-250,250);
+const cTmp  =mkC('c-tmp', [ds('°C','#ffc200',true)],0,100);
+
+const MP=60;
+function pushC(c,...vs){
+  const t=new Date().toLocaleTimeString('de-DE');
+  c.data.labels.push(t);
+  vs.forEach((v,i)=>c.data.datasets[i].data.push(v));
+  if(c.data.labels.length>MP){c.data.labels.shift();c.data.datasets.forEach(d=>d.data.shift());}
+  c.update('none');
+}
+
+// ── STATE ──────────────────────────────────────────
+let maxSpd=0,spdSum=0,spdCnt=0,tMin=Infinity,tMax=-Infinity;
+let startTs=null,currentPts=[];
+let allData=[]; // localStorage buffer
+
+// ── LOCALSTORAGE ───────────────────────────────────
+function loadStorage(){
+  try{
+    const d=localStorage.getItem('fds_data');
+    if(d) allData=JSON.parse(d);
+  }catch(e){allData=[];}
+}
+
+function saveToStorage(point){
+  allData.push(point);
+  // Max 5000 Punkte behalten (~83 Minuten bei 1Hz)
+  if(allData.length>5000) allData.shift();
+
+  try {
+    localStorage.setItem('fds_data', JSON.stringify(allData));
+  } catch(e) {
+    // localStorage voll! Älteste 20% löschen und nochmal versuchen
+    if(e.name === 'QuotaExceededError' || e.code === 22) {
+      console.warn('localStorage voll – lösche älteste Daten...');
+      allData.splice(0, Math.floor(allData.length * 0.2));
+      try {
+        localStorage.setItem('fds_data', JSON.stringify(allData));
+        showStorageWarning('⚠ Speicher fast voll – älteste Daten gelöscht');
+      } catch(e2) {
+        // Immer noch voll → alles leeren ausser aktuelle Fahrt
+        allData = allData.slice(-100);
+        localStorage.removeItem('fds_data');
+        showStorageWarning('⚠ Speicher geleert – nur letzte 100 Punkte behalten');
+      }
+    }
+  }
+
+  // Speichernutzung berechnen
+  const used = JSON.stringify(allData).length;
+  const usedKB = Math.round(used / 1024);
+  document.getElementById('m-pts').textContent = allData.length + ' (' + usedKB + 'KB)';
+  document.getElementById('sb-pts').textContent = allData.length;
+}
+
+function showStorageWarning(msg) {
+  // Kurze Warnung einblenden
+  const warn = document.createElement('div');
+  warn.style.cssText = 'position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#d97706;color:#fff;padding:.5rem 1.2rem;border-radius:6px;font-family:JetBrains Mono,monospace;font-size:.72rem;z-index:9999;';
+  warn.textContent = msg;
+  document.body.appendChild(warn);
+  setTimeout(() => warn.remove(), 4000);
+}
+
+// Trips
+function loadTrips(){
+  try{return JSON.parse(localStorage.getItem('fds_trips')||'[]');}catch(e){return[];}
+}
+
+function saveTrip(){
+  if(currentPts.length<2){alert('Zu wenige Datenpunkte!');return;}
+  const trips=loadTrips();
+  const speeds=currentPts.map(p=>p.speed||0);
+  const temps=currentPts.filter(p=>p.temp).map(p=>p.temp);
+  const gs=currentPts.map(p=>Math.sqrt((p.ax||0)**2+(p.ay||0)**2+(p.az||0)**2));
+  const dur=startTs?(Date.now()-startTs):0;
+  trips.unshift({
+    id:Date.now(),
+    date:new Date().toLocaleString('de-DE'),
+    duration:Math.round(dur/1000),
+    maxSpeed:Math.max(...speeds).toFixed(1),
+    avgSpeed:(speeds.reduce((a,b)=>a+b,0)/speeds.length).toFixed(1),
+    avgTemp:temps.length?(temps.reduce((a,b)=>a+b,0)/temps.length).toFixed(1):'–',
+    maxG:Math.max(...gs).toFixed(2),
+    points:currentPts.filter(p=>p.lat&&p.lng&&p.gps_valid)
+  });
+  if(trips.length>100)trips.splice(100);
+  localStorage.setItem('fds_trips',JSON.stringify(trips));
+  currentPts=[];startTs=null;
+  renderTrips();
+  alert('Fahrt gespeichert!');
+}
+
+function clearAllTrips(){
+  if(!confirm('Alle Fahrten löschen?'))return;
+  localStorage.removeItem('fds_trips');
+  renderTrips();
+}
+
+function deleteTrip(id,e){
+  e.stopPropagation();
+  let trips=loadTrips().filter(t=>t.id!==id);
+  localStorage.setItem('fds_trips',JSON.stringify(trips));
+  renderTrips();
+}
+
+function renderTrips(){
+  const trips=loadTrips();
+  const list=document.getElementById('h-list');
+  document.getElementById('h-cnt').textContent=trips.length+' Fahrten gespeichert';
+  if(!trips.length){list.innerHTML='<div class="no-hist">Noch keine Fahrten</div>';return;}
+  list.innerHTML=trips.map(t=>`
+    <div class="hist-item" onclick="showTrip(${t.id})">
+      <button class="hist-del" onclick="deleteTrip(${t.id},event)">🗑</button>
+      <div class="hist-date">${t.date}</div>
+      <div class="hist-meta">${fmtDur(t.duration)} · ${t.points.length} GPS Punkte</div>
+      <div class="hist-stats">
+        <div><div class="hist-stat-v">${t.maxSpeed}</div><div class="hist-stat-l">Max km/h</div></div>
+        <div><div class="hist-stat-v">${t.avgSpeed}</div><div class="hist-stat-l">Avg km/h</div></div>
+        <div><div class="hist-stat-v">${t.maxG}</div><div class="hist-stat-l">Max G</div></div>
+      </div>
+    </div>`).join('');
+}
+
+function showTrip(id){
+  initHistMap();
+  const trip=loadTrips().find(t=>t.id===id);
+  if(!trip)return;
+  document.querySelectorAll('.hist-item').forEach(el=>el.classList.remove('sel'));
+  event.currentTarget.classList.add('sel');
+  // Karte
+  if(histLine)histMap.removeLayer(histLine);
+  histMap.eachLayer(l=>{if(l instanceof L.Marker)histMap.removeLayer(l);});
+  const pts=trip.points.map(p=>[parseFloat(p.lat),parseFloat(p.lng)]);
+  if(pts.length){
+    histLine=L.polyline(pts,{color:'#e8001c',weight:3}).addTo(histMap);
+    L.marker(pts[0]).addTo(histMap).bindPopup('Start');
+    L.marker(pts[pts.length-1]).addTo(histMap).bindPopup('Ende');
+    histMap.fitBounds(pts);
+  }
+  setTimeout(()=>histMap.invalidateSize(),100);
+  // Details
+  document.getElementById('h-detail').style.display='flex';
+  document.getElementById('h-empty').style.display='none';
+  document.getElementById('hd-spd').textContent=trip.maxSpeed;
+  document.getElementById('hd-avg').textContent=trip.avgSpeed;
+  document.getElementById('hd-dur').textContent=fmtDur(trip.duration);
+  document.getElementById('hd-pts').textContent=trip.points.length;
+  document.getElementById('hd-tmp').textContent=trip.avgTemp+'°';
+  document.getElementById('hd-g').textContent=trip.maxG;
+}
+
+function fmtDur(s){
+  if(!s)return'–';
+  if(s<60)return s+'s';
+  if(s<3600)return Math.floor(s/60)+'min '+(s%60)+'s';
+  return Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'min';
+}
+
+// ── DATA PROCESSING ────────────────────────────────
+function process(d){
+  if(!startTs)startTs=Date.now();
+  currentPts.push(d);
+  saveToStorage({...d,ts:Date.now()});
+
+  const spd=parseFloat(d.speed)||0;
+  const head=parseFloat(d.heading)||0;
+  const sat=parseInt(d.sat)||0;
+  const ax=parseFloat(d.ax)||0,ay=parseFloat(d.ay)||0,az=parseFloat(d.az)||0;
+  const gx=parseFloat(d.gx)||0,gy=parseFloat(d.gy)||0,gz=parseFloat(d.gz)||0;
+  const tmp=parseFloat(d.temp);
+  const gt=Math.sqrt(ax*ax+ay*ay+az*az);
+  const valid=d.gps_valid===true||d.gps_valid==='true';
+  const dirs=['N','NO','O','SO','S','SW','W','NW'];
+  const dir=dirs[Math.round(head/45)%8];
+
+  if(spd>maxSpd)maxSpd=spd;
+  spdSum+=spd;spdCnt++;
+  const avg=spdCnt?spdSum/spdCnt:0;
+
+  // Tacho
+  tgt=spd;
+
+  // Compass
+  drawCompass(head);
+  document.getElementById('cmp-d').textContent=dir;
+  document.getElementById('cmp-deg').textContent=head.toFixed(0)+'°';
+
+  // Header
+  document.getElementById('h-spd').textContent=spd.toFixed(0);
+  document.getElementById('h-max').textContent=maxSpd.toFixed(0);
+  document.getElementById('h-sat').textContent=sat;
+  document.getElementById('h-g').textContent=gt.toFixed(2);
+  if(!isNaN(tmp))document.getElementById('h-tmp').textContent=tmp.toFixed(1);
+
+  // Cockpit
+  document.getElementById('tc-v').textContent=spd.toFixed(0);
+  document.getElementById('tc-max').textContent=maxSpd.toFixed(0);
+  document.getElementById('m-ax').textContent=ax.toFixed(2);
+  document.getElementById('m-ay').textContent=ay.toFixed(2);
+  document.getElementById('m-az').textContent=az.toFixed(2);
+  document.getElementById('m-gt').textContent=gt.toFixed(2);
+  document.getElementById('m-gx').textContent=gx.toFixed(2);
+  document.getElementById('m-gy').textContent=gy.toFixed(2);
+  document.getElementById('m-gz').textContent=gz.toFixed(2);
+  document.getElementById('m-mx').textContent=maxSpd.toFixed(0);
+  document.getElementById('m-avg').textContent=avg.toFixed(0);
+  document.getElementById('m-sat').textContent=sat;
+  document.getElementById('m-head').textContent=head.toFixed(0)+'° '+dir;
+  document.getElementById('m-dur').textContent=startTs?fmtDur(Math.round((Date.now()-startTs)/1000)):'–';
+
+  // G-Bars
+  setGBar('ax',ax,20,'#e8001c');
+  setGBar('ay',ay,20,'#ff6600');
+  setGBar('az',az,20,'#ffc200');
+
+  // GPS
+  if(valid){
+    document.getElementById('m-gps').textContent='FIX ✓';
+    document.getElementById('m-gps').className='mc-v green';
+    document.getElementById('sb-gps').textContent='FIX';
+  }else{
+    document.getElementById('m-gps').textContent='SUCHE...';
+    document.getElementById('m-gps').className='mc-v red';
+    document.getElementById('sb-gps').textContent='SUCHE';
+  }
+
+  if(valid&&d.lat&&d.lng){
+    const lat=parseFloat(d.lat),lng=parseFloat(d.lng);
+    document.getElementById('m-coord').textContent=lat.toFixed(4)+' / '+lng.toFixed(4);
+    document.getElementById('mo-lat').textContent=lat.toFixed(5);
+    document.getElementById('mo-lng').textContent=lng.toFixed(5);
+    document.getElementById('mo-spd').textContent=spd.toFixed(0);
+    document.getElementById('mo-sat').textContent=sat;
+    const ll=[lat,lng];
+    if(!carMarker)carMarker=L.marker(ll,{icon:carIcon}).addTo(map);
+    else carMarker.setLatLng(ll);
+    trackPts.push(ll);
+    if(trackPts.length>3000)trackPts.shift();
+    trackLine.setLatLngs(trackPts);
+    document.getElementById('mo-trk').textContent=trackPts.length+' Punkte';
+    if(followMap&&!map.getBounds().contains(ll))map.setView(ll,map.getZoom());
+  }
+
+  // Temp
+  if(!isNaN(tmp)){
+    document.getElementById('m-tmp').textContent=tmp.toFixed(1);
+    document.getElementById('t-big').textContent=tmp.toFixed(1);
+    if(tmp<tMin){tMin=tmp;document.getElementById('t-min').textContent=tmp.toFixed(1);}
+    if(tmp>tMax){tMax=tmp;document.getElementById('t-max').textContent=tmp.toFixed(1);}
+    const pct=Math.min(100,Math.max(0,tmp));
+    const col=tmp>60?'#e8001c':tmp>40?'#ffc200':'#00e676';
+    const tb=document.getElementById('t-bar');
+    tb.style.width=pct+'%';tb.style.background=col;
+    const tb2=document.getElementById('t-big');
+    tb2.style.color=col;tb2.style.textShadow='0 0 30px '+col+'66';
+    pushC(cTmp,+tmp.toFixed(1));
+  }
+
+  document.getElementById('sb-sat').textContent=sat;
+  document.getElementById('sb-time').textContent=new Date().toLocaleTimeString('de-DE');
+
+  // Charts
+  pushC(cSpd,spd);
+  pushC(cGt,+gt.toFixed(2));
+  pushC(cAcc,ax,ay,az);
+  pushC(cSpd2,spd);
+  pushC(cGx,gx);
+  pushC(cGy,gy);
+  pushC(cGz,gz);
+  pushC(cGall,gx,gy,gz);
+  pushC(cAcc2,ax,ay);
+  drawGForce(ax, ay);
+  updateGyroDisplay(gx, gy, gz);
+}
+
+function setGBar(id,v,mx,col){
+  const p=Math.min(50,Math.abs(v)/mx*50);
+  const b=document.getElementById('gb-'+id);
+  if(v>=0){b.style.left='50%';b.style.width=p+'%';}
+  else{b.style.left=(50-p)+'%';b.style.width=p+'%';}
+  b.style.background=col;
+  document.getElementById('gt-'+id).textContent=v.toFixed(2);
+}
+
+// ── TABS ───────────────────────────────────────────
+function showTab(n,btn){
+  document.querySelectorAll('.page').forEach(el=>el.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
+  document.getElementById('p-'+n).classList.add('active');
+  btn.classList.add('active');
+  setTimeout(()=>{map.invalidateSize();if(histMap)histMap.invalidateSize();},50);
+  if(n==='hist')renderTrips();
+}
+
+// ── MQTT ───────────────────────────────────────────
+let mqttC=null;
+
+function doConnect(){
+  const host=document.getElementById('i-host').value.trim();
+  const user=document.getElementById('i-user').value.trim();
+  const pass=document.getElementById('i-pass').value;
+  if(!host||!user||!pass){document.getElementById('ms').textContent='⚠ Alle Felder ausfüllen';return;}
+  document.getElementById('ms').textContent='Verbinde...';
+
+  mqttC=mqtt.connect('wss://'+host+':8884/mqtt',{
+    username:user,password:pass,
+    clientId:'fds_'+Math.random().toString(16).substr(2,8),clean:true
+  });
+
+  mqttC.on('connect',()=>{
+    mqttC.subscribe('FDS/all');mqttC.subscribe('FDS/Temperatur');
+    document.getElementById('modal').classList.add('hidden');
+    setConn(true);
+    localStorage.setItem('fds_host',host);
+    localStorage.setItem('fds_user',user);
+    localStorage.setItem('fds_pass',pass);
+  });
+
+  mqttC.on('message',(t,m)=>{
+    try{
+      if(t==='FDS/all')process(JSON.parse(m.toString()));
+      else if(t==='FDS/Temperatur'){const v=parseFloat(m.toString());if(!isNaN(v))document.getElementById('h-tmp').textContent=v.toFixed(1);}
+    }catch(e){}
+  });
+
+  mqttC.on('error',e=>{
+    document.getElementById('ms').textContent='✗ '+e.message;
+    setConn(false);
+  });
+
+  mqttC.on('offline',()=>setConn(false));
+  mqttC.on('reconnect',()=>{document.getElementById('sb-mq').textContent='RECONNECT...';});
+}
+
+function setConn(ok){
+  const p=document.getElementById('cpill');
+  p.className='conn-pill '+(ok?'live':'offline');
+  document.getElementById('ctxt').textContent=ok?'LIVE':'OFFLINE';
+  document.getElementById('sb-mq').textContent=ok?'CONNECTED':'OFFLINE';
+}
+
+// ── DEMO ───────────────────────────────────────────
+function startDemo(){
+  document.getElementById('modal').classList.add('hidden');
+  setConn(true);let t=0;
+  const bLat=47.3769,bLng=8.5417;
+  setInterval(()=>{
+    t+=0.015;
+    process({
+      lat:bLat+Math.sin(t*.5)*.008,lng:bLng+Math.cos(t*.3)*.012,
+      speed:Math.max(0,80+Math.sin(t)*60+Math.random()*10),
+      heading:(t*25)%360,sat:9+Math.floor(Math.random()*3),
+      ax:Math.sin(t*2)*4,ay:Math.cos(t*1.5)*3,az:9.81+Math.sin(t*3)*.8,
+      gx:Math.sin(t*4)*30,gy:Math.cos(t*3)*20,gz:Math.sin(t*2)*15,
+      temp:32+Math.sin(t*.1)*10,gps_valid:true
+    });
+  },400);
+}
+
+
+// ── G-FORCE KREIS ──────────────────────────────────────────────────────────
+const gfCanvas = document.getElementById('gforce-canvas');
+const gfCtx = gfCanvas ? gfCanvas.getContext('2d') : null;
+const GF_MAX = 1.5; // G in jede Richtung (bei Gravitation normalisiert)
+let gfTrail = []; // Spur der letzten Punkte
+
+function drawGForce(ax, ay) {
+  if (!gfCtx) return;
+  const W = 280, H = 280, CX = 140, CY = 140, R = 120;
+
+  gfCtx.clearRect(0, 0, W, H);
+
+  // ── Hintergrund Ringe ──────────────────────────────────────────────────
+  [1.0, 0.66, 0.33].forEach((f, i) => {
+    gfCtx.beginPath();
+    gfCtx.arc(CX, CY, R * f, 0, Math.PI * 2);
+    gfCtx.strokeStyle = i === 0 ? '#2a3550' : '#1a2535';
+    gfCtx.lineWidth = i === 0 ? 1.5 : 1;
+    gfCtx.stroke();
+    // Label
+    gfCtx.fillStyle = '#3a4a66';
+    gfCtx.font = '9px JetBrains Mono, monospace';
+    gfCtx.textAlign = 'left';
+    gfCtx.fillText((f * GF_MAX).toFixed(1) + 'G', CX + R * f + 3, CY - 3);
+  });
+
+  // ── Kreuz (Achsen) ─────────────────────────────────────────────────────
+  gfCtx.beginPath();
+  gfCtx.moveTo(CX - R - 10, CY); gfCtx.lineTo(CX + R + 10, CY);
+  gfCtx.moveTo(CX, CY - R - 10); gfCtx.lineTo(CX, CY + R + 10);
+  gfCtx.strokeStyle = '#1a2535'; gfCtx.lineWidth = 1; gfCtx.stroke();
+
+  // ── Richtungspfeile & Labels ────────────────────────────────────────────
+  const labels = [
+    { x: CX, y: CY - R - 14, t: 'BREMSEN' },
+    { x: CX, y: CY + R + 16, t: 'BESCHL.' },
+    { x: CX - R - 6, y: CY - 6, t: 'L' },
+    { x: CX + R + 6, y: CY - 6, t: 'R' },
+  ];
+  gfCtx.font = 'bold 8px Orbitron, monospace';
+  gfCtx.fillStyle = '#3a4a66';
+  labels.forEach(l => {
+    gfCtx.textAlign = 'center';
+    gfCtx.fillText(l.t, l.x, l.y);
+  });
+
+  // Normalisierte Position berechnen
+  // ax = lateral (links/rechts), ay = longitudinal (vor/zurück)
+  // Gravitation (~9.81) abziehen für Netto-Beschleunigung
+  const normX = ax / (GF_MAX * 9.81);
+  const normY = -ay / (GF_MAX * 9.81); // Y invertiert (Bremsen = oben)
+  const px = CX + normX * R;
+  const py = CY + normY * R;
+
+  // G-Total für Farbe
+  const gTotal = Math.sqrt(ax * ax + ay * ay) / 9.81;
+
+  // ── Spur (Trail) ────────────────────────────────────────────────────────
+  gfTrail.push({ x: px, y: py, g: gTotal });
+  if (gfTrail.length > 80) gfTrail.shift();
+
+  gfTrail.forEach((pt, i) => {
+    const alpha = (i / gfTrail.length) * 0.4;
+    const col = gColor(pt.g, alpha);
+    gfCtx.beginPath();
+    gfCtx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+    gfCtx.fillStyle = col;
+    gfCtx.fill();
+  });
+
+  // ── Äusserer Ring (Grenze) ──────────────────────────────────────────────
+  gfCtx.beginPath();
+  gfCtx.arc(CX, CY, R, 0, Math.PI * 2);
+  gfCtx.strokeStyle = '#243044'; gfCtx.lineWidth = 2; gfCtx.stroke();
+
+  // ── Aktueller Punkt ─────────────────────────────────────────────────────
+  const clampedX = Math.max(CX - R, Math.min(CX + R, px));
+  const clampedY = Math.max(CY - R, Math.min(CY + R, py));
+  const mainColor = gColor(gTotal, 1.0);
+
+  // Glow
+  const grad = gfCtx.createRadialGradient(clampedX, clampedY, 0, clampedX, clampedY, 16);
+  grad.addColorStop(0, mainColor.replace('1.0)', '0.4)'));
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  gfCtx.beginPath();
+  gfCtx.arc(clampedX, clampedY, 16, 0, Math.PI * 2);
+  gfCtx.fillStyle = grad; gfCtx.fill();
+
+  // Punkt
+  gfCtx.beginPath();
+  gfCtx.arc(clampedX, clampedY, 7, 0, Math.PI * 2);
+  gfCtx.fillStyle = mainColor; gfCtx.fill();
+  gfCtx.beginPath();
+  gfCtx.arc(clampedX, clampedY, 3, 0, Math.PI * 2);
+  gfCtx.fillStyle = '#fff'; gfCtx.fill();
+
+  // Center dot
+  gfCtx.beginPath();
+  gfCtx.arc(CX, CY, 3, 0, Math.PI * 2);
+  gfCtx.fillStyle = '#2a3550'; gfCtx.fill();
+
+  // ── G-Wert Anzeige ──────────────────────────────────────────────────────
+  document.getElementById('gf-x').textContent = ax.toFixed(2);
+  document.getElementById('gf-y').textContent = ay.toFixed(2);
+  document.getElementById('gf-t').textContent = gTotal.toFixed(2);
+  document.getElementById('gf-t').style.color = mainColor.replace('rgba(', 'rgb(').replace(', 1.0)', ')');
+}
+
+function gColor(g, alpha) {
+  if (g < 0.3) return `rgba(0, 230, 118, ${alpha})`;
+  if (g < 0.6) return `rgba(255, 198, 0, ${alpha})`;
+  if (g < 1.0) return `rgba(255, 102, 0, ${alpha})`;
+  return `rgba(232, 0, 28, ${alpha})`;
+}
+
+// Gyro Balken update
+function updateGyroDisplay(gx, gy, gz) {
+  const maxG = 250;
+  document.getElementById('gyro-x-val').textContent = gx.toFixed(2) + ' °/s';
+  document.getElementById('gyro-y-val').textContent = gy.toFixed(2) + ' °/s';
+  document.getElementById('gyro-z-val').textContent = gz.toFixed(2) + ' °/s';
+
+  const setBar = (id, v) => {
+    const pct = Math.min(100, Math.abs(v) / maxG * 100);
+    document.getElementById(id).style.width = pct + '%';
+  };
+  setBar('gyro-x-bar', gx);
+  setBar('gyro-y-bar', gy);
+  setBar('gyro-z-bar', gz);
+}
+
+// ── INIT ───────────────────────────────────────────
+loadStorage();
+document.getElementById('m-pts').textContent=allData.length;
+document.getElementById('sb-pts').textContent=allData.length;
+
+// Auto-connect wenn Zugangsdaten gespeichert
+const sh=localStorage.getItem('fds_host');
+const su=localStorage.getItem('fds_user');
+const sp=localStorage.getItem('fds_pass');
+
+if(sh&&su&&sp){
+  document.getElementById('i-host').value=sh;
+  document.getElementById('i-user').value=su;
+  document.getElementById('i-pass').value=sp;
+  document.getElementById('modal').classList.add('hidden');
+  document.getElementById('ms').textContent='Auto-connect...';
+  setTimeout(doConnect, 500);
+} else {
+  if(sh)document.getElementById('i-host').value=sh;
+  if(su)document.getElementById('i-user').value=su;
+}
+
+setInterval(()=>{document.getElementById('sb-time').textContent=new Date().toLocaleTimeString('de-DE');},1000);
+</script>
+</body>
+</html>
